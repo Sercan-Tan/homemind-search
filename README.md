@@ -13,9 +13,15 @@ This repository is independent of the HomeMind application source code and conta
 | `gateway` | `nginx:1.27-alpine` | `searxng_internal`, `searxng_edge` | `expose: 8080` only | `64M` RAM, `0.25` CPU, Bearer token auth |
 
 - **Zero public database/backend ports**: Neither `redis` nor `searxng` publishes any host ports.
-- **Authenticated gateway**: [gateway/default.conf.template](gateway/default.conf.template) rejects any request without `Authorization: Bearer ${SEARXNG_API_TOKEN}` with `401 Unauthorized`, while keeping `GET /healthz` (`200 ok`) available for container and reverse-proxy health checks.
-- **JSON API enabled**: [searxng/settings.yml](searxng/settings.yml) inherits upstream defaults (`use_default_settings: true`) and enables `html` and `json` formats with the rate limiter active.
-- **No host modifications**: Runs purely via containers, mounted config templates, and environment variables.
+- **Authenticated gateway**: `gateway` uses an inline Compose config (`gateway_nginx_template`, `mode: 0444`) matching [gateway/default.conf.template](gateway/default.conf.template) to reject any request without `Authorization: Bearer ${SEARXNG_API_TOKEN}` with `401 Unauthorized`, while keeping `GET /healthz` (`200 ok`) available for container and reverse-proxy health checks.
+- **JSON API enabled**: `searxng` uses an inline Compose config (`searxng_settings`, `mode: 0444`) matching [searxng/settings.yml](searxng/settings.yml) to inherit upstream defaults (`use_default_settings: true`) and enable `html` and `json` formats with the rate limiter active.
+- **No host modifications or fragile file bind mounts**: Runs purely via containers, inline Compose `configs` (always mounted as read-only regular files), and environment variables.
+
+## Coolify Limitations & Compatibility
+
+- **Why inline `configs` are used instead of `./...` file bind mounts**: Coolify's Docker Compose deployment flow does not reliably materialize relative file bind mounts (such as `./searxng/settings.yml:/etc/searxng/settings.yml:ro`). When the host path is missing, Docker creates an empty directory instead of a file, causing SearXNG to fail on `/etc/searxng/settings.yml`.
+- **Docker Compose version requirement**: Inline `configs[].content` requires Docker Compose `v2.23+` (standard in modern Coolify and Docker Engine installations).
+- **Editing configuration**: Because runtime configs are embedded in [docker-compose.yml](docker-compose.yml) for Coolify portability, update the `configs:` section in `docker-compose.yml` (and keep [searxng/settings.yml](searxng/settings.yml) / [gateway/default.conf.template](gateway/default.conf.template) in sync as reference copies) before redeploying.
 
 ## Environment Variables & Secrets
 

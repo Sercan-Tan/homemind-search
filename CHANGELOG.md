@@ -4,6 +4,9 @@ All notable changes to `homemind-search` will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Replaced relative file bind mounts (`./searxng/settings.yml` and `./gateway/default.conf.template`) with inline Docker Compose `configs` (`content:` + `mode: 0444`) so Coolify always mounts `/etc/searxng/settings.yml` and `/etc/nginx/templates/default.conf.template` as read-only regular files instead of creating host directories.
+
 ### Added
 - Initial extraction of the portable SearXNG Docker Compose stack from HomeMind (`docker-compose.yml`, `.env.example`, `searxng/settings.yml`, `gateway/default.conf.template`).
 - Internal-only `redis:7-alpine` persistence (`searxng_redis_data`) and `searxng` cache volume (`searxng_data`).
