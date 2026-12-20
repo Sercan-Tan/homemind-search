@@ -1,0 +1,106 @@
+services:
+  redis:
+    image: redis:7-alpine
+    command:
+      - redis-server
+      - --save
+      - "60"
+      - "1"
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - "128mb"
+      - --maxmemory-policy
+      - "allkeys-lru"
+    volumes:
+      - searxng_redis_data:/data
+    networks:
+      - searxng_internal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 192M
+
+  searxng:
+    image: ${SEARXNG_IMAGE:-searxng/searxng:latest}
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      SEARXNG_BASE_URL: ${SEARXNG_BASE_URL:-https://search.example.com/}
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?SEARXNG_SECRET must be set}
+      SEARXNG_REDIS_URL: redis://redis:6379/0
+      UWSGI_WORKERS: ${SEARXNG_UWSGI_WORKERS:-2}
+      UWSGI_THREADS: ${SEARXNG_UWSGI_THREADS:-4}
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - searxng_data:/var/cache/searxng
+    networks:
+      - searxng_internal
+      - searxng_egress
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 512M
+
+  gateway:
+    image: nginx:1.27-alpine
+    depends_on:
+      searxng:
+        condition: service_healthy
+    environment:
+      SEARXNG_API_TOKEN: ${SEARXNG_API_TOKEN:?SEARXNG_API_TOKEN must be set}
+    volumes:
+      - ./gateway/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    expose:
+      - "8080"
+    networks:
+      - searxng_internal
+      - searxng_edge
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+
+networks:
+  searxng_internal:
+    driver: bridge
+    internal: true
+  searxng_egress:
+    driver: bridge
+  searxng_edge:
+    driver: bridge
+
+volumes:
+  searxng_redis_data:
+  searxng_data:

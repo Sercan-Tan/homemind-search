@@ -1,0 +1,14 @@
+# Environment secrets & local overrides
+.env
+.env.*
+!.env.example
+
+# Backups & archives
+backups/
+*.tar.gz
+
+# OS & IDE files
+.DS_Store
+.idea/
+.vscode/
+*.log
