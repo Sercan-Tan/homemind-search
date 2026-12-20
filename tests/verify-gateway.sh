@@ -43,6 +43,20 @@ for required in (
     assert required in gw_tpl, f"Missing hardened gateway directive: {required}"
 
 assert "$http_authorization" not in gw_tpl.replace("$$http_authorization", ""), "Unescaped $http_authorization found"
+
+sx_raw = cfg["configs"]["searxng_settings"]["content"]
+sx = yaml.safe_load(sx_raw)
+assert sx.get("use_default_settings") is True, "searxng_settings must enable use_default_settings"
+assert sx.get("server", {}).get("limiter") is False, "searxng_settings server.limiter must be false for private authenticated API gateway"
+assert sx.get("server", {}).get("image_proxy") is False, "searxng_settings server.image_proxy must remain false"
+assert sx.get("search", {}).get("formats") == ["html", "json"], "searxng_settings must enable html and json formats"
+
+with open("searxng/settings.yml", "r", encoding="utf-8") as fh:
+    assert yaml.safe_load(fh.read()) == sx, "searxng/settings.yml must match docker-compose.yml searxng_settings"
+
+with open("gateway/default.conf.template", "r", encoding="utf-8") as fh:
+    assert fh.read().strip() == gw_tpl.replace("$$", "$").strip(), "gateway/default.conf.template must match docker-compose.yml gateway_nginx_template"
+
 print("STATIC_SECURITY_CHECKS_PASSED")
 PY
 
@@ -67,6 +81,12 @@ if [[ -n "${GATEWAY_URL:-}" ]]; then
 
     code_auth="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${SEARXNG_API_TOKEN}" "${base}/search?q=HomeMind&format=json")"
     [[ "$code_auth" == "200" ]] || { echo "Expected 200 for authorized /search, got $code_auth"; exit 1; }
+
+    # Regression check: repeated API/JSON requests with non-browser headers must not trigger SearXNG 429
+    for i in 1 2 3 4 5; do
+        code_api="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${SEARXNG_API_TOKEN}" -H "Accept: application/json" "${base}/search?q=Laravel&format=json")"
+        [[ "$code_api" == "200" ]] || { echo "Expected 200 on JSON API request #$i, got $code_api"; exit 1; }
+    done
 
     echo "LIVE_HTTP_SECURITY_CHECKS_PASSED"
 else

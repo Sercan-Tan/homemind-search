@@ -17,7 +17,7 @@ This repository is independent of the HomeMind application source code and conta
   - Allow unauthenticated access **only** to `GET /healthz` (`200 ok`, `access_log off`); every other method or path without `Authorization: Bearer ${SEARXNG_API_TOKEN}` returns `401 Unauthorized`.
   - Enforce request size and timeout limits (`client_max_body_size 16k`, `client_header_timeout 5s`, `client_body_timeout 5s`, `send_timeout 15s`, `proxy_connect_timeout 5s`, `proxy_send_timeout 10s`, `proxy_read_timeout 15s`).
   - Never log `Authorization` headers or token values.
-- **JSON API enabled**: `searxng` uses an inline Compose config (`searxng_settings`, `mode: 0444`) matching [searxng/settings.yml](searxng/settings.yml) to inherit upstream defaults (`use_default_settings: true`) and enable `html` and `json` formats with the rate limiter active.
+- **JSON API enabled**: `searxng` uses an inline Compose config (`searxng_settings`, `mode: 0444`) matching [searxng/settings.yml](searxng/settings.yml) to inherit upstream defaults (`use_default_settings: true`), enable `html` and `json` formats, and set `server.limiter: false` so SearXNG's public-instance bot detection (browser-only `Accept`/`Accept-Language`/`Accept-Encoding`/`User-Agent` checks and the `API_MAX=4`/hour `format=json` cap) does not return HTTP `429` to private Bearer-authenticated API requests through `gateway`. Access control remains enforced by `gateway` Bearer auth and `searxng_internal` isolation.
 - **No host modifications or fragile file bind mounts**: Runs purely via containers, inline Compose `configs` (always mounted as read-only regular files), and environment variables.
 
 ## Cloudflare & TLS Proxy Configuration
