@@ -12,10 +12,38 @@ This repository is independent of the HomeMind application source code and conta
 | `searxng` | `${SEARXNG_IMAGE:-searxng/searxng:latest}` | `searxng_internal`, `searxng_egress` | None (internal only) | `searxng_data:/var/cache/searxng`, `512M` RAM, `1.00` CPU, `cap_drop: [ALL]` |
 | `gateway` | `nginx:1.27-alpine` | `searxng_internal`, `searxng_edge` | `expose: 8080` only | `64M` RAM, `0.25` CPU, Bearer token auth |
 
-- **Zero public database/backend ports**: Neither `redis` nor `searxng` publishes any host ports.
-- **Authenticated gateway**: `gateway` uses an inline Compose config (`gateway_nginx_template`, `mode: 0444`) matching [gateway/default.conf.template](gateway/default.conf.template) to reject any request without `Authorization: Bearer ${SEARXNG_API_TOKEN}` with `401 Unauthorized`, while keeping `GET /healthz` (`200 ok`) available for container and reverse-proxy health checks.
+- **Zero public database/backend ports**: Neither `redis` nor `searxng` publishes any host ports; `redis` is attached exclusively to `searxng_internal` (`internal: true`), and only `gateway` exposes internal port `8080` to the edge proxy.
+- **Authenticated & hardened gateway**: `gateway` uses an inline Compose config (`gateway_nginx_template`, `mode: 0444`) matching [gateway/default.conf.template](gateway/default.conf.template) to:
+  - Allow unauthenticated access **only** to `GET /healthz` (`200 ok`, `access_log off`); every other method or path without `Authorization: Bearer ${SEARXNG_API_TOKEN}` returns `401 Unauthorized`.
+  - Enforce request size and timeout limits (`client_max_body_size 16k`, `client_header_timeout 5s`, `client_body_timeout 5s`, `send_timeout 15s`, `proxy_connect_timeout 5s`, `proxy_send_timeout 10s`, `proxy_read_timeout 15s`).
+  - Never log `Authorization` headers or token values.
 - **JSON API enabled**: `searxng` uses an inline Compose config (`searxng_settings`, `mode: 0444`) matching [searxng/settings.yml](searxng/settings.yml) to inherit upstream defaults (`use_default_settings: true`) and enable `html` and `json` formats with the rate limiter active.
 - **No host modifications or fragile file bind mounts**: Runs purely via containers, inline Compose `configs` (always mounted as read-only regular files), and environment variables.
+
+## Cloudflare & TLS Proxy Configuration
+
+When placing `gateway` behind **Cloudflare** and **Coolify Proxy**:
+
+- **SSL/TLS Encryption Mode**: Set Cloudflare SSL/TLS to **`Full (strict)`** so traffic between Cloudflare and Coolify Proxy uses verified TLS.
+- **Keep Managed WAF Enabled**: **Do not weaken Cloudflare Managed WAF rules globally.**
+- **Scoped Rule for HomeMind Server (if challenged)**: If Cloudflare Bot Fight / Managed WAF challenges automated JSON requests from HomeMind, create a narrow WAF Custom Rule scoped strictly to:
+  - **Hostname**: `search.example.com` (the dedicated SearXNG subdomain)
+  - **Source IP**: HomeMind server's static IPv4/IPv6 address
+  - **Path**: `/search` (or `/healthz`)
+  - Never bypass WAF globally across the zone, and never remove Bearer token enforcement at `gateway`.
+- **Bypass Caching**: Add a Cloudflare Cache Rule to **Bypass Cache** for `search.example.com/search*` so live search queries are never cached at the edge.
+
+## Security Verification Tests
+
+Run the included verification script to validate Compose syntax, network isolation, hardened Nginx directives, and (optionally) live HTTP responses:
+
+```bash
+# Static Compose & security checks
+./tests/verify-gateway.sh
+
+# Static + live HTTP checks (401 on unauthenticated/invalid token, 200 on GET /healthz & valid token)
+GATEWAY_URL=https://search.example.com SEARXNG_API_TOKEN=your-token ./tests/verify-gateway.sh
+```
 
 ## Coolify Limitations & Compatibility
 

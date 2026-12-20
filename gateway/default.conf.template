@@ -3,8 +3,21 @@ server {
     server_name _;
 
     server_tokens off;
+    client_max_body_size 16k;
+    client_body_buffer_size 16k;
+    client_header_buffer_size 4k;
+    large_client_header_buffers 2 8k;
+    client_header_timeout 5s;
+    client_body_timeout 5s;
+    send_timeout 15s;
+    keepalive_timeout 15s;
+
+    add_header X-Content-Type-Options "nosniff" always;
 
     location = /healthz {
+        if ($request_method != GET) {
+            return 401;
+        }
         access_log off;
         add_header Content-Type text/plain;
         return 200 "ok\n";
@@ -21,7 +34,9 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_hide_header X-Powered-By;
         proxy_connect_timeout 5s;
+        proxy_send_timeout 10s;
         proxy_read_timeout 15s;
     }
 }
